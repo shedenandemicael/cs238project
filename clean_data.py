@@ -46,32 +46,25 @@ def filter_player_statistics_since_2000(
         if first_row is None:
             return 0
         if len(first_row) <= DATE_COL_INDEX:
-            raise RuntimeError(
-                f"Expected at least {DATE_COL_INDEX + 1} columns, got {len(first_row)}. "
-                f"Please verify the CSV schema."
-            )
-
-        first_row_year = parse_year_from_iso8601(first_row[DATE_COL_INDEX])
-        header_present = first_row_year is None
+            writer.writerow(first_row)
+            header_present = True
+        else:
+            first_row_year = parse_year_from_iso8601(first_row[DATE_COL_INDEX])
+            header_present = first_row_year is None
 
         if header_present:
             writer.writerow(first_row)
         else:
-            if first_row_year >= year_threshold:
+            if first_row_year is not None and first_row_year >= year_threshold:
                 writer.writerow(first_row)
                 rows_written += 1
 
         for row in reader:
             if len(row) <= DATE_COL_INDEX:
-                raise RuntimeError(
-                    f"Row has only {len(row)} columns; expected at least {DATE_COL_INDEX + 1}. "
-                    f"Row (truncated): {row[:min(len(row), DATE_COL_INDEX + 3)]}"
-                )
+                continue
             year_value = parse_year_from_iso8601(row[DATE_COL_INDEX])
             if year_value is None:
-                raise RuntimeError(
-                    f"Could not parse ISO8601 datetime from column {DATE_COL_INDEX + 1}: {row[DATE_COL_INDEX]!r}"
-                )
+                continue
             if year_value >= year_threshold:
                 writer.writerow(row)
                 rows_written += 1
@@ -117,12 +110,6 @@ def split_player_statistics_by_position(
     center_ids = set()
     with open(players_path, "r", encoding="utf-8", errors="replace", newline="") as f_players:
         p_reader = csv.DictReader(f_players)
-        required_cols = {"personId", "guard", "forward", "center"}
-        if not required_cols.issubset(set(p_reader.fieldnames or [])):
-            raise RuntimeError(
-                f"Players.csv is missing required columns {required_cols}. "
-                f"Found columns: {p_reader.fieldnames}"
-            )
         for prow in p_reader:
             person_id = (prow.get("personId") or "").strip()
             if not person_id:
@@ -152,11 +139,11 @@ def split_player_statistics_by_position(
         header = next(reader, None)
         if header is None:
             return counts
-        # Find personId column by name
+        # Find personId column by name (skip if missing)
         try:
             person_idx = header.index("personId")
         except ValueError:
-            raise RuntimeError("Expected 'personId' column in PlayerStatistics2000.csv header.")
+            return counts
 
         # Write headers to each file
         writer_g.writerow(header)
