@@ -54,6 +54,21 @@ def initialize_state(
 
     return state
 
+def baseline_policy(state: dict, fantasy_points_to_date: dict, top_k: int = 3):
+    """
+    Select the top-3 players by fantasy points among those not marked as OTHERS.
+    - state: mapping of personId -> RosterTag
+    - fantasy_points_to_date: mapping of personId -> cumulative fantasy points up to a date
+    Returns a list of personIds.
+    """
+    eligible = []
+    for person_id, tag in state.items():
+        if tag != RosterTag.OTHERS:
+            score = fantasy_points_to_date.get(str(person_id), 0.0)
+            eligible.append((str(person_id), float(score)))
+    eligible.sort(key=lambda x: (-x[1], x[0]))
+    return [pid for pid, _ in eligible[:top_k]]
+
 def filter_by_season(season: int, box_score_df: pd.DataFrame) -> pd.DataFrame:
     """
     Return a DataFrame with only games belonging to the given NBA season (4-digit start year).
