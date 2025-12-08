@@ -2,7 +2,7 @@ import sys
 import pandas as pd
 import os
 import argparse
-from utils import filter_out_playoffs, RosterTag
+from utils import RosterTag
 import random
 from typing import Callable, List, Dict
 import matplotlib.pyplot as plt
@@ -61,11 +61,11 @@ def initialize_state(
 def filter_by_season(season: int, box_score_df: pd.DataFrame) -> pd.DataFrame:
     """
     Return a DataFrame with only games belonging to the given NBA season (4-digit start year).
-    The input DataFrame must include a 'gameDate' column containing ISO8601 timestamps.
+    The input DataFrame must include a 'gameDateTimeEst' column containing ISO8601 timestamps.
     """
     # Handle multiple formats robustly by string-slicing YYYY and MM directly.
     # Works for both "YYYY-MM-DDTHH:MM:SSZ" and "YYYY-MM-DD HH:MM:SS" (and similar).
-    gd = box_score_df["gameDate"].astype(str).str.strip()
+    gd = box_score_df["gameDateTimeEst"].astype(str).str.strip()
     years = pd.to_numeric(gd.str.slice(0, 4), errors="coerce")
     months = pd.to_numeric(gd.str.slice(5, 7), errors="coerce")
     season_year = years.where(months >= 10, years - 1)
@@ -170,7 +170,7 @@ def simulate(
     Returns a list of cumulative scores (one entry per game day) for this policy.
     """
     state = copy.deepcopy(initial_state)
-    game_dt = pd.to_datetime(box_score_df["gameDate"], errors="coerce", utc=True)
+    game_dt = pd.to_datetime(box_score_df["gameDateTimeEst"], errors="coerce", utc=True)
     unique_days = sorted([d for d in game_dt.dt.date.dropna().unique()])
     fantasy_points_to_date: Dict[str, float] = {str(pid): 0.0 for pid in state.keys()}
     cumulative_scores: List[float] = []
@@ -240,10 +240,17 @@ def main():
     season = args.season
     num_runs = args.num_runs
 
-    csv_file = os.path.join("data", f"PlayerStatistics2000_{position.capitalize()}s.csv")
+    # Load position-season specific file (already filtered for playoffs and season)
+    csv_file = os.path.join("data", f"PlayerStats_{position.capitalize()}s_{season}.csv")
 
     try:
         box_score_df = pd.read_csv(csv_file)
+    except FileNotFoundError:
+        print(f"Error: File '{csv_file}' not found.")
+        print(f"\nMake sure you've run 'python clean_data.py' to generate position-season files.")
+        print(f"Available files should be in format: PlayerStats_{{Position}}_{{Season}}.csv")
+        print(f"Example: PlayerStats_Centers_2024.csv")
+        sys.exit(1)
     except Exception as e:
         print(f"Error loading CSV file '{csv_file}': {e}")
         sys.exit(1)
@@ -266,12 +273,10 @@ def main():
         .groupby("personId", as_index=False)["totalFantasyScore"]
         .max()
     )
-        
+
     players_df = pd.read_csv(os.path.join("data", "Players.csv"))
 
-    box_score_df = filter_out_playoffs(box_score_df)
-
-    box_score_df = filter_by_season(season, box_score_df)
+    # No filtering needed - file is already filtered for playoffs and season!
 
     state = initialize_state(box_score_df, players_df, season, fantasy_prev_totals)
     

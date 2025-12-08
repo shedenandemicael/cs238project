@@ -2,6 +2,7 @@ import csv
 import os
 from datetime import datetime
 from typing import Optional
+import pandas as pd
 
 
 def filter_player_statistics_since_2000(
@@ -172,11 +173,113 @@ def split_player_statistics_by_position(
     return counts
 
 
+def create_position_season_files(
+    players_path: Optional[str] = None,
+    stats_path: Optional[str] = None,
+    output_dir: Optional[str] = None,
+    year_threshold: int = 1999,
+) -> int:
+    """
+    Create position-season specific CSV files from PlayerStatistics2000.csv.
+
+    For each position (guards/forwards/centers) and each season in the data,
+    creates a separate file like: PlayerStats_Centers_2024.csv
+
+    This eliminates the need for runtime filtering by playoffs and season.
+
+    Returns the total number of files created.
+    """
+    base_dir = os.path.dirname(__file__)
+    if players_path is None:
+        players_path = os.path.join(base_dir, "data", "Players.csv")
+    if stats_path is None:
+        stats_path = os.path.join(base_dir, "data", "PlayerStatistics2000.csv")
+    if output_dir is None:
+        output_dir = os.path.join(base_dir, "data")
+
+    # Import here to avoid circular dependency
+    from utils import filter_out_playoffs
+
+    # Load player position metadata
+    players_df = pd.read_csv(players_path)
+
+    # Build position sets
+    def _parse_bool(val):
+        if pd.isna(val):
+            return False
+        return str(val).strip().lower() in {"true", "t", "1", "yes", "y"}
+
+    guard_ids = set(
+        players_df[players_df["guard"].apply(_parse_bool)]["personId"].astype(str).str.strip()
+    )
+    forward_ids = set(
+        players_df[players_df["forward"].apply(_parse_bool)]["personId"].astype(str).str.strip()
+    )
+    center_ids = set(
+        players_df[players_df["center"].apply(_parse_bool)]["personId"].astype(str).str.strip()
+    )
+
+    # Load statistics
+    stats_df = pd.read_csv(stats_path)
+
+    # Filter out playoffs
+    stats_df = filter_out_playoffs(stats_df)
+
+    # Extract season from gameDateTimeEst
+    gd = stats_df["gameDateTimeEst"].astype(str).str.strip()
+    years = pd.to_numeric(gd.str.slice(0, 4), errors="coerce")
+    months = pd.to_numeric(gd.str.slice(5, 7), errors="coerce")
+    stats_df["season"] = years.where(months >= 10, years - 1).astype("Int64")
+
+    # Filter by year threshold
+    stats_df = stats_df[stats_df["season"] >= year_threshold]
+
+    # Ensure personId is string for matching
+    stats_df["personId"] = stats_df["personId"].astype(str).str.strip()
+
+    # Get unique seasons
+    seasons = sorted(stats_df["season"].dropna().unique())
+
+    position_map = {
+        "Guards": guard_ids,
+        "Forwards": forward_ids,
+        "Centers": center_ids,
+    }
+
+    files_created = 0
+
+    # Create file for each position-season combination
+    for position_name, position_ids in position_map.items():
+        # Filter to this position
+        position_df = stats_df[stats_df["personId"].isin(position_ids)]
+
+        for season in seasons:
+            # Filter to this season
+            season_df = position_df[position_df["season"] == season]
+
+            if len(season_df) > 0:
+                # Drop the temporary season column before saving
+                output_df = season_df.drop(columns=["season"])
+
+                # Write to file
+                output_path = os.path.join(
+                    output_dir, f"PlayerStats_{position_name}_{int(season)}.csv"
+                )
+                output_df.to_csv(output_path, index=False)
+                files_created += 1
+                print(f"Created: PlayerStats_{position_name}_{int(season)}.csv ({len(output_df)} rows)")
+
+    return files_created
+
+
 if __name__ == "__main__":
-    written = filter_player_statistics_since_2000()
+    written = filter_player_statistics_since_2000(year_threshold=1999)
     print(f"Wrote {written} rows to data/PlayerStatistics2000.csv")
     counts = split_player_statistics_by_position()
     print(
         "Split PlayerStatistics2000.csv by position -> "
         f"guards: {counts['guards']}, forwards: {counts['forwards']}, centers: {counts['centers']}"
     )
+    print("\nCreating position-season specific files...")
+    file_count = create_position_season_files(year_threshold=1999)
+    print(f"\nTotal files created: {file_count}")

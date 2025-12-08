@@ -43,8 +43,8 @@ def main():
         + tov * -2.0
     )
 
-    # Compute season from gameDate using robust string slicing (handles both seen formats)
-    gd = df["gameDate"].astype(str).str.strip()
+    # Compute season from gameDateTimeEst using robust string slicing (handles both seen formats)
+    gd = df["gameDateTimeEst"].astype(str).str.strip()
     years = pd.to_numeric(gd.str.slice(0, 4), errors="coerce")
     months = pd.to_numeric(gd.str.slice(5, 7), errors="coerce")
     df["season"] = years.where(months >= 10, years - 1).astype("Int64")
